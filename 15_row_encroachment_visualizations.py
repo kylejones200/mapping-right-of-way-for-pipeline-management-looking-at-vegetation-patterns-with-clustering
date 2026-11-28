@@ -1,9 +1,11 @@
 import logging
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import signalplot
 from sklearn.manifold import TSNE
+
+plt.style.use(Path(__file__).with_name("article.mplstyle"))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -263,7 +265,6 @@ def create_temporal_encroachment_trend(plot: bool = False):
 
 def main():
     """Generate all visualizations for Blog 15."""
-    signalplot.apply(font_family="serif")
     logger.info("Blog 15: ROW Encroachment Detection - Visualizations")
     logger.info()
     create_main_embedding_space_plot()

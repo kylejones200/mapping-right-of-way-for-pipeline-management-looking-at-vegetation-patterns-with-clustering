@@ -1,12 +1,14 @@
 import logging
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import signalplot
 from scipy.cluster.hierarchy import dendrogram, linkage
 from sklearn.cluster import AgglomerativeClustering
 from sklearn.preprocessing import StandardScaler
+
+plt.style.use(Path(__file__).with_name("article.mplstyle"))
 
 
 def visualization_2_cluster_spatial_distribution(X_scaled, Z, df_row, features, logger) -> None:
@@ -24,9 +26,9 @@ def visualization_2_cluster_spatial_distribution(X_scaled, Z, df_row, features, 
     ax.set_xlabel("Tile Index (sorted by similarity)")
     ax.set_ylabel("Linkage Distance")
     ax.set_title("ROW Environmental Clusters Dendrogram", pad=15)
-    signalplot.tidy_axes(ax)
+    ax.spines[["top", "right"]].set_visible(False)
     plt.tight_layout()
-    signalplot.save("26_row_vegetation_dendrogram.png")
+    plt.savefig("26_row_vegetation_dendrogram.png")
     plt.close()
     logger.info("✓ Dendrogram saved")
     logger.info("Generating cluster spatial distribution map...")
@@ -59,9 +61,9 @@ def visualization_2_cluster_spatial_distribution(X_scaled, Z, df_row, features, 
     ax.axhline(
         y=0.7, color="#2980b9", linestyle="--", linewidth=1.5, alpha=0.7, label="NDVI threshold"
     )
-    signalplot.tidy_axes(ax)
+    ax.spines[["top", "right"]].set_visible(False)
     plt.tight_layout()
-    signalplot.save("26_row_clusters_spatial.png")
+    plt.savefig("26_row_clusters_spatial.png")
     plt.close()
     logger.info("✓ Spatial distribution map saved")
     logger.info("Generating cluster profile comparison...")
@@ -80,7 +82,7 @@ def visualization_2_cluster_spatial_distribution(X_scaled, Z, df_row, features, 
     ax1.set_title("Vegetation Density", pad=15)
     ax1.set_xticks(range(n_clusters))
     ax1.set_xticklabels([f"C{i}" for i in range(n_clusters)])
-    signalplot.tidy_axes(ax1)
+    ax1.spines[["top", "right"]].set_visible(False)
     ax2 = axes[1]
     ax2.bar(
         range(n_clusters),
@@ -94,7 +96,7 @@ def visualization_2_cluster_spatial_distribution(X_scaled, Z, df_row, features, 
     ax2.set_title("Soil Exposure", pad=15)
     ax2.set_xticks(range(n_clusters))
     ax2.set_xticklabels([f"C{i}" for i in range(n_clusters)])
-    signalplot.tidy_axes(ax2)
+    ax2.spines[["top", "right"]].set_visible(False)
     ax3 = axes[2]
     ax3.bar(
         range(n_clusters),
@@ -108,9 +110,9 @@ def visualization_2_cluster_spatial_distribution(X_scaled, Z, df_row, features, 
     ax3.set_title("Thermal Signature", pad=15)
     ax3.set_xticks(range(n_clusters))
     ax3.set_xticklabels([f"C{i}" for i in range(n_clusters)])
-    signalplot.tidy_axes(ax3)
+    ax3.spines[["top", "right"]].set_visible(False)
     plt.tight_layout()
-    signalplot.save("26_row_cluster_profiles.png")
+    plt.savefig("26_row_cluster_profiles.png")
     plt.close()
     logger.info("✓ Cluster profiles saved")
     logger.info("=== All visualizations generated successfully! ===")
@@ -182,7 +184,6 @@ def main_step_002() -> None:
 def info() -> None:
     global df_row, logger
     logger.info("\nGenerating ROW vegetation dendrogram...")
-    signalplot.apply(font_family="serif")
     features = [
         "ndvi_mean",
         "ndvi_std",
