@@ -9,6 +9,8 @@ env/
 dist/
 build/
 .ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
 
 # Node
 node_modules/
@@ -22,7 +24,7 @@ node_modules/
 .vscode/
 .idea/
 *.swp
-# Secrets 
+# Secrets
 .env.*
 !.env.example
 credentials.json
@@ -30,7 +32,6 @@ secrets.json
 service-account*.json
 *.pem
 *.key
-rust/target/
 # macOS metadata on external volumes
 ._*
 .AppleDouble

@@ -1,0 +1,25 @@
+SIMULATED data: seeded synthetic tiles from the article, not Sentinel-2 imagery
+tiles=150  seed=9  corridor=150 km
+tiles with NDVI > 0.7: 39 of 150
+
+Cluster Profiles:
+            ndvi_mean  ndvi_std  texture_glcm  thermal_anomaly_score  bare_soil_fraction
+cluster_id                                                                              
+0               0.585     0.161         0.394                  0.008               0.146
+1               0.250     0.108         0.222                  0.505               0.646
+2               0.381     0.068         0.312                 -0.185               0.386
+3               0.626     0.149         0.172                  0.027               0.169
+4               0.658     0.056         0.262                  0.153               0.191
+
+Cluster Sizes:
+cluster_id
+0    37
+1    35
+2    28
+3    30
+4    20
+
+tiles in high-risk clusters 1, 4: 55 (km 2.0 to 146.0)
+
+figure: figures/row_vegetation_dendrogram.png
+figure: figures/row_clusters_spatial.png

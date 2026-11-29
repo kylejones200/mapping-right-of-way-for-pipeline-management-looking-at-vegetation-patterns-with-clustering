@@ -1,26 +1,25 @@
 ---
 author: "Kyle Jones"
 date_published: "October 28, 2025"
-date_exported_from_medium: "November 10, 2025"
+date_exported_from_medium: "November 28, 2026"
 canonical_link: "https://medium.com/@kyle-t-jones/mapping-right-of-way-for-pipeline-management-looking-at-vegetation-patterns-with-clustering-bf4e2614b24a"
 ---
 
-# Mapping Right-of-Way for Pipeline Management Looking at Vegetation Patterns with Clustering A pipeline operator receives a vegetation management report for 150 km
-of right-of-way (ROW). The report lists 47 tiles where NDVI...
+# Mapping Right-of-Way for Pipeline Management: Looking at Vegetation Patterns with Clustering
 
-### Mapping Right-of-Way for Pipeline Management Looking at Vegetation Patterns with Clustering 
+A pipeline operator receives a vegetation management report for 150 km of right-of-way (ROW). The report lists 47 tiles where NDVI (vegetation index) exceeds 0.7. Management asks: “Which areas need trimming first?”
 
-A pipeline operator receives a vegetation management report for 150 km of right-of-way (ROW). The report lists 47 tiles where NDVI (vegetation index) exceeds 0.7. Management asks: "Which areas need trimming first?"
+The NDVI threshold doesn’t answer this. A tile with NDVI=0.75 could be a stable forest that’s been there for decades, or it could be recent overgrowth encroaching on the pipeline. A tile with NDVI=0.65 might be below the threshold but showing rapid vegetation increase — a leading indicator of future problems.
 
-The NDVI threshold doesn't answer this. A tile with NDVI=0.75 could be stable forest that's been there for decades, or it could be recent overgrowth encroaching on the pipeline. A tile with NDVI=0.65 might be below the threshold but showing rapid vegetation increase --- a leading indicator of future problems.
+Single-variable thresholds treat all high-NDVI tiles identically. They don’t capture spatial context, temporal trends, or multivariate patterns (vegetation + thermal + soil disturbance).
 
-Single-variable thresholds treat all high-NDVI tiles identically. They don't capture spatial context, temporal trends, or multivariate patterns (vegetation + thermal + soil disturbance).
+![](https://cdn-images-1.medium.com/max/800/1*ozsOLKidNmHXnB0Mgh200A.gif)
 
+Hierarchical clustering solves this. By grouping satellite tiles based on multiple features — not just NDVI — it reveals natural environmental zones that map to physical conditions: stable vegetation, recent disturbance, bare soil, construction activity. This article demonstrates a working implementation using Sentinel-2 imagery, Apache Spark, and Databricks Mosaic.
 
-Hierarchical clustering solves this. By grouping satellite tiles based on multiple features --- not just NDVI --- it reveals natural environmental zones that map to physical conditions: stable vegetation, recent disturbance, bare soil, construction activity. This article demonstrates a working implementation using Sentinel-2 imagery, Apache Spark, and Databricks Mosaic.
+# Point-Based Thresholds vs. Spatial Patterns
 
-### Point-Based Thresholds vs. Spatial Patterns
-Let's consider two scenarios.
+Let’s consider two scenarios.
 
 Scenario 1: Two tiles both have NDVI = 0.70:
 
@@ -29,7 +28,7 @@ Scenario 1: Two tiles both have NDVI = 0.70:
 
 A threshold-based system treats them identically. In reality, Tile B needs immediate vegetation management while Tile A is stable.
 
-Scenario 2: Three tiles all have NDVI \< 0.3 (below "overgrowth" threshold):
+Scenario 2: Three tiles all have NDVI < 0.3 (below “overgrowth” threshold):
 
 - Tile C: Bare soil from recent ROW clearing (planned maintenance).
 - Tile D: Exposed soil from third-party excavation (encroachment risk).
@@ -43,27 +42,33 @@ Hierarchical clustering identifies groups of tiles with similar multivariate sig
 - Vegetation management: Clusters with increasing NDVI trend get scheduled trimming; stable clusters get extended intervals.
 - Encroachment detection: Clusters showing bare soil + thermal anomalies flag potential construction activity.
 
-### Sentinel-2 with Databricks Mosaic
-Mosaic enables distributed geospatial processing on Databricks. The workflow ingests Sentinel-2 GeoTIFFs from cloud storage, computes NDVI per tile using the formula NDVI = (NIR --- Red) / (NIR + Red), and extracts additional features including texture metrics via Gray-Level Co-occurrence Matrix (GLCM) and bare soil fraction (NDVI \< 0.2).
+# Sentinel-2 with Databricks Mosaic
 
-*(See Implementation Section 1--3 for setup, ingestion, and feature extraction code)*
-### Feature Engineering 
+Mosaic enables distributed geospatial processing on Databricks. The workflow ingests Sentinel-2 GeoTIFFs from cloud storage, computes NDVI per tile using the formula NDVI = (NIR — Red) / (NIR + Red), and extracts additional features including texture metrics via Gray-Level Co-occurrence Matrix (GLCM) and bare soil fraction (NDVI < 0.2).
 
-Features are normalized using StandardScaler before clustering to ensure equal weighting. Without normalization, texture GLCM (range 0--50+) would dominate distance metrics over NDVI (range 0--1).
+*(See Implementation Section 1–3 for setup, ingestion, and feature extraction code)*
+
+---
+
+# Feature Engineering
+
+Features are normalized using StandardScaler before clustering to ensure equal weighting. Without normalization, texture GLCM (range 0–50+) would dominate distance metrics over NDVI (range 0–1).
 
 Features used:
 
-- `ndvi_mean`: Average vegetation index
-- `ndvi_std`: Vegetation variability
-- `texture_glcm`: Spatial texture from co-occurrence matrix
-- `thermal_anomaly_score`: Temperature deviation from baseline
-- `bare_soil_fraction`: Proportion of bare ground
+- ndvi_mean: Average vegetation index
+- ndvi_std: Vegetation variability
+- texture_glcm: Spatial texture from co-occurrence matrix
+- thermal_anomaly_score: Temperature deviation from baseline
+- bare_soil_fraction: Proportion of bare ground
 
 *(See Implementation Section 4 for normalization code)*
 
-### Hierarchical Clustering
+# Hierarchical Clustering
+
 Ward linkage is used to minimize within-cluster variance. The dendrogram visualization shows how tiles merge hierarchically, enabling informed selection of cluster count. Cutting at height=4 yields 5 distinct environmental zones.
 
+![](https://cdn-images-1.medium.com/max/800/1*1O1eEaEFGibLqcjE1U49OQ.png)
 
 Interpreting the dendrogram:
 
@@ -73,48 +78,59 @@ Interpreting the dendrogram:
 
 After clustering, cluster profiles are computed showing the mean feature values for each group.
 
-### Cluster Interpretation and Operational Actions
-### Cluster 0: "Dense, Stable Vegetation"
+# Cluster Interpretation and Operational Actions
+
+# Cluster 0: “Dense, Stable Vegetation”
+
 - Characteristics: High NDVI (0.72), high texture (forest), low bare soil.
 - Physical meaning: Mature forest or dense grassland, stable over time.
 - Action: Standard quarterly patrol. Extend vegetation management interval to 18 months.
 
-### Cluster 1: "Bare or Disturbed Ground"
+# Cluster 1: “Bare or Disturbed Ground”
+
 - Characteristics: Very low NDVI (0.18), very high bare soil (0.72), elevated thermal anomaly.
 - Physical meaning: Recent ROW clearing, construction, or natural erosion.
 - Action: Immediate inspection. Verify if disturbance is planned (ROW maintenance) or unplanned (third-party excavation). If unplanned, dispatch ground crew within 24 hours.
 
-### Cluster 2: "Moderate Vegetation, Mixed Cover"
+# Cluster 2: “Moderate Vegetation, Mixed Cover”
+
 - Characteristics: Mid-range NDVI (0.45), moderate texture, moderate bare soil.
 - Physical meaning: Grassland with patches of exposed soil, typical of semi-arid regions.
 - Action: Standard patrol. Monitor for NDVI trends. If NDVI increases above 0.6 in next quarter, schedule trimming.
 
-### Cluster 3: "Healthy Vegetation, High Texture"
+# Cluster 3: “Healthy Vegetation, High Texture”
+
 - Characteristics: Moderate-high NDVI (0.55), high texture, low bare soil.
 - Physical meaning: Mixed shrubs and trees, good vegetation health.
 - Action: Quarterly patrol. No immediate action unless NDVI exceeds 0.7 (encroachment risk).
 
-### Cluster 4: "Thermal Anomaly + Exposed Soil"
+# Cluster 4: “Thermal Anomaly + Exposed Soil”
+
 - Characteristics: Low NDVI (0.32), high bare soil (0.58), high thermal anomaly (0.42).
 - Physical meaning: Possible construction equipment, recent excavation, or fire scar.
 - Action: URGENT: Encroachment alert. Dispatch aerial drone within 48 hours. Cross-reference with permit database. If no permit, issue stop-work order.
 
-### Spatial Visualization
+# Spatial Visualization
+
 Cluster assignments are mapped along the ROW corridor, revealing spatial patterns. Dense vegetation (Cluster 0) dominates certain sections, while disturbed ground (Cluster 1) and thermal anomalies (Cluster 4) concentrate in specific locations requiring immediate attention.
 
+![](https://cdn-images-1.medium.com/max/800/1*Lt-_soCvLnczhpJf5WD8sQ.png)
 
 Spatial insights:
 
-- Cluster 1 (Bare/Disturbed): Concentrated at km 45--57 and km 102--107. Cross-reference with construction permits.
-- Cluster 4 (Thermal Anomaly): 5 tiles at km 102--107. Aerial drone patrol identified bulldozer within 50m of pipeline (encroachment confirmed).
-- Cluster 0 (Dense Veg): Dominates km 0--40 and km 120--150. These zones can extend patrol interval from monthly to quarterly, saving \$15K/year in patrol costs.
+- Cluster 1 (Bare/Disturbed): Concentrated at km 45–57 and km 102–107. Cross-reference with construction permits.
+- Cluster 4 (Thermal Anomaly): 5 tiles at km 102–107. Aerial drone patrol identified bulldozer within 50m of pipeline (encroachment confirmed).
+- Cluster 0 (Dense Veg): Dominates km 0–40 and km 120–150. These zones can extend patrol interval from monthly to quarterly, saving $15K/year in patrol costs.
 
 Interactive maps created with Databricks Mosaic allow operators to click on tiles, filter by cluster ID, and overlay with pipeline centerline and recent inspection reports.
 
-*(See Implementation Section 7--8 for spatial visualization and Mosaic mapping code)*
-### Temporal Analysis: Tracking Cluster Migration 
+*(See Implementation Section 7–8 for spatial visualization and Mosaic mapping code)*
 
-A tile's cluster assignment can change over time as conditions evolve:
+---
+
+# Temporal Analysis: Tracking Cluster Migration
+
+A tile’s cluster assignment can change over time as conditions evolve:
 
 - Vegetation regrowth after clearing (Cluster 1 → Cluster 2 → Cluster 3)
 - New construction (Cluster 0 → Cluster 4)
@@ -124,13 +140,17 @@ Versioned Delta tables track cluster history, enabling detection of high-risk tr
 
 Operational alert: If 3+ tiles show this transition in the same 5 km stretch, trigger emergency patrol.
 
-*(See Implementation Section 9--10 for temporal tracking SQL)*
+*(See Implementation Section 9–10 for temporal tracking SQL)*
 
-### So What?
+# So What?
+
 Clustering helps us move beyond normal NDVI thresholds. It reveals natural environmental zones using multiple features, not just vegetation index. Dendrograms show us a visual hierarchy of how tiles merge, enabling informed choice of cluster count.
 
 We can use this approach to identify high-risk clusters (disturbed soil, thermal anomalies) and give those intensive monitoring; stable clusters get extended intervals. We can link thermal anomaly + bare soil signature to identif construction activity before it impacts the pipeline.
-### Implementation 
+
+---
+
+# Implementation
 
 ```python
 from pyspark.sql import SparkSession
@@ -141,8 +161,9 @@ mos.enable_mosaic(spark, dbutils)
 mos.enable_gdal(spark)  # For raster support
 ```
 
-### Section 2: Ingest Sentinel-2 Tiles
-```python
+# Section 2: Ingest Sentinel-2 Tiles
+
+```lua
 # Load Sentinel-2 GeoTIFFs from cloud storage
 df_rasters = spark.read.format('gdal') \
     .option('raster_storage', 'dbfs:/sentinel2/ROW_tiles/') \
@@ -150,10 +171,11 @@ df_rasters = spark.read.format('gdal') \
 df_rasters.createOrReplaceTempView('sentinel2_raw')
 ```
 
-### Section 3: Compute NDVI and Features
+# Section 3: Compute NDVI and Features
+
 NDVI Computation:
 
-``` 
+```vbnet
 CREATE OR REPLACE TABLE silver.row_tile_ndvi AS
 SELECT
     tile_id,
@@ -172,21 +194,28 @@ from pyspark.sql.functions import udf
 from skimage.feature import graycomatrix, graycoprops
 import numpy as np
 
-@udf('double')
+
+@udf("double")
 def compute_texture_glcm(nir_band):
     """Compute GLCM contrast metric from NIR band."""
     nir_array = np.array(nir_band).reshape(100, 100)
-    nir_normalized = ((nir_array - nir_array.min()) / (nir_array.max() - nir_array.min()) * 255).astype(np.uint8)
-    
-    glcm = graycomatrix(nir_normalized, distances=[1], angles=[0], levels=256, symmetric=True, normed=True)
-    contrast = graycoprops(glcm, 'contrast')[0, 0]
+    nir_normalized = (
+        (nir_array - nir_array.min()) / (nir_array.max() - nir_array.min()) * 255
+    ).astype(np.uint8)
+
+    glcm = graycomatrix(
+        nir_normalized, distances=[1], angles=[0], levels=256, symmetric=True, normed=True
+    )
+    contrast = graycoprops(glcm, "contrast")[0, 0]
     return float(contrast)
-df_texture = df_rasters.withColumn('texture_glcm', compute_texture_glcm('band_nir'))
+
+
+df_texture = df_rasters.withColumn("texture_glcm", compute_texture_glcm("band_nir"))
 ```
 
 Bare Soil Fraction:
 
-``` 
+```ini
 df_features = spark.sql("""
 SELECT
     tile_id,
@@ -209,36 +238,40 @@ import numpy as np
 
 np.random.seed(9)
 N_tiles = 150
-df_row = pd.DataFrame({
-    'tile_id': range(1, N_tiles + 1),
-    'chainage_km': np.linspace(0, 150, N_tiles),
-    'longitude': np.random.uniform(-110.5, -109.5, N_tiles),
-    'latitude': np.random.uniform(35.0, 36.0, N_tiles),
-    'ndvi_mean': np.random.uniform(0.1, 0.8, N_tiles),
-    'ndvi_std': np.random.uniform(0.01, 0.2, N_tiles),
-    'texture_glcm': np.random.uniform(0.05, 0.5, N_tiles),
-    'thermal_anomaly_score': np.random.normal(0, 0.3, N_tiles),
-    'bare_soil_fraction': np.random.uniform(0, 0.7, N_tiles)
-})
+df_row = pd.DataFrame(
+    {
+        "tile_id": range(1, N_tiles + 1),
+        "chainage_km": np.linspace(0, 150, N_tiles),
+        "longitude": np.random.uniform(-110.5, -109.5, N_tiles),
+        "latitude": np.random.uniform(35.0, 36.0, N_tiles),
+        "ndvi_mean": np.random.uniform(0.1, 0.8, N_tiles),
+        "ndvi_std": np.random.uniform(0.01, 0.2, N_tiles),
+        "texture_glcm": np.random.uniform(0.05, 0.5, N_tiles),
+        "thermal_anomaly_score": np.random.normal(0, 0.3, N_tiles),
+        "bare_soil_fraction": np.random.uniform(0, 0.7, N_tiles),
+    }
+)
 # Create realistic patterns
 # Cluster 0: Dense vegetation (forest)
 forest_indices = np.random.choice(N_tiles, size=40, replace=False)
-df_row.loc[forest_indices, 'ndvi_mean'] = np.random.uniform(0.65, 0.80, 40)
-df_row.loc[forest_indices, 'ndvi_std'] = np.random.uniform(0.10, 0.20, 40)
-df_row.loc[forest_indices, 'bare_soil_fraction'] = np.random.uniform(0.0, 0.10, 40)
+df_row.loc[forest_indices, "ndvi_mean"] = np.random.uniform(0.65, 0.80, 40)
+df_row.loc[forest_indices, "ndvi_std"] = np.random.uniform(0.10, 0.20, 40)
+df_row.loc[forest_indices, "bare_soil_fraction"] = np.random.uniform(0.0, 0.10, 40)
 # Cluster 1: Bare soil (recent clearing or disturbance)
-bare_indices = np.random.choice([i for i in range(N_tiles) if i not in forest_indices], size=25, replace=False)
-df_row.loc[bare_indices, 'ndvi_mean'] = np.random.uniform(0.1, 0.25, 25)
-df_row.loc[bare_indices, 'bare_soil_fraction'] = np.random.uniform(0.60, 0.85, 25)
-df_row.loc[bare_indices, 'thermal_anomaly_score'] = np.random.uniform(0.3, 0.8, 25)
+bare_indices = np.random.choice(
+    [i for i in range(N_tiles) if i not in forest_indices], size=25, replace=False
+)
+df_row.loc[bare_indices, "ndvi_mean"] = np.random.uniform(0.1, 0.25, 25)
+df_row.loc[bare_indices, "bare_soil_fraction"] = np.random.uniform(0.60, 0.85, 25)
+df_row.loc[bare_indices, "thermal_anomaly_score"] = np.random.uniform(0.3, 0.8, 25)
 ```
 
-### Section 4: Feature Normalization
+# Section 4: Feature Normalization
+
 ```python
 from sklearn.preprocessing import StandardScaler
 
-features = ['ndvi_mean', 'ndvi_std', 'texture_glcm', 
-            'thermal_anomaly_score', 'bare_soil_fraction']
+features = ["ndvi_mean", "ndvi_std", "texture_glcm", "thermal_anomaly_score", "bare_soil_fraction"]
 X = df_row[features].values
 scaler = StandardScaler()
 X_scaled = scaler.fit_transform(X)
@@ -246,93 +279,114 @@ print("Feature statistics:")
 print(pd.DataFrame(X_scaled, columns=features).describe())
 ```
 
-### Section 5: Hierarchical Clustering
+# Section 5: Hierarchical Clustering
+
 ```python
 from scipy.cluster.hierarchy import linkage, dendrogram
 import matplotlib.pyplot as plt
 
 # Ward linkage minimizes within-cluster variance
-Z = linkage(X_scaled, method='ward')
+Z = linkage(X_scaled, method="ward")
 # Visualize dendrogram
-plt.rcParams['font.family'] = 'serif'
+plt.rcParams["font.family"] = "serif"
 fig, ax = plt.subplots(figsize=(12, 5))
-dendrogram(Z, ax=ax, truncate_mode='level', p=6, color_threshold=4,
-           above_threshold_color='gray', no_labels=True)
-ax.set_xlabel('Tile Index (sorted by similarity)', fontsize=11)
-ax.set_ylabel('Linkage Distance', fontsize=11)
-ax.set_title('Right-of-Way Environmental Clusters Dendrogram', fontsize=12, pad=15)
-ax.spines['top'].set_visible(False)
-ax.spines['right'].set_visible(False)
-ax.spines['left'].set_position(('outward', 5))
-ax.spines['bottom'].set_position(('outward', 5))
+dendrogram(
+    Z,
+    ax=ax,
+    truncate_mode="level",
+    p=6,
+    color_threshold=4,
+    above_threshold_color="gray",
+    no_labels=True,
+)
+ax.set_xlabel("Tile Index (sorted by similarity)", fontsize=11)
+ax.set_ylabel("Linkage Distance", fontsize=11)
+ax.set_title("Right-of-Way Environmental Clusters Dendrogram", fontsize=12, pad=15)
+ax.spines["top"].set_visible(False)
+ax.spines["right"].set_visible(False)
+ax.spines["left"].set_position(("outward", 5))
+ax.spines["bottom"].set_position(("outward", 5))
 plt.tight_layout()
-plt.savefig('row_vegetation_dendrogram.png', dpi=300, bbox_inches='tight')
+plt.savefig("row_vegetation_dendrogram.png", dpi=300, bbox_inches="tight")
 plt.show()
 ```
 
-### Section 6: Assign Cluster Labels
+# Section 6: Assign Cluster Labels
+
 ```python
 from sklearn.cluster import AgglomerativeClustering
 
 n_clusters = 5
-clustering = AgglomerativeClustering(n_clusters=n_clusters, linkage='ward')
-df_row['cluster_id'] = clustering.fit_predict(X_scaled)
+clustering = AgglomerativeClustering(n_clusters=n_clusters, linkage="ward")
+df_row["cluster_id"] = clustering.fit_predict(X_scaled)
 # Compute cluster profiles
-cluster_profiles = df_row.groupby('cluster_id')[features].mean()
-cluster_counts = df_row.groupby('cluster_id').size()
+cluster_profiles = df_row.groupby("cluster_id")[features].mean()
+cluster_counts = df_row.groupby("cluster_id").size()
 print("\nCluster Profiles:")
 print(cluster_profiles.round(3))
 print("\nCluster Sizes:")
 print(cluster_counts)
 ```
 
-### Section 7: Spatial Visualization
+# Section 7: Spatial Visualization
+
 ```python
 import matplotlib.pyplot as plt
 
 fig, ax = plt.subplots(figsize=(12, 4))
-colors_clusters = ['#2ecc71', '#e74c3c', '#f39c12', '#3498db', '#e67e22']
-cluster_names = ['Dense Veg', 'Bare/Disturbed', 'Mixed Cover', 'Healthy', 'Thermal Anomaly']
+colors_clusters = ["#2ecc71", "#e74c3c", "#f39c12", "#3498db", "#e67e22"]
+cluster_names = ["Dense Veg", "Bare/Disturbed", "Mixed Cover", "Healthy", "Thermal Anomaly"]
 for i in range(n_clusters):
-    cluster_data = df_row[df_row['cluster_id'] == i]
-    ax.scatter(cluster_data['chainage_km'], cluster_data['ndvi_mean'],
-               c=colors_clusters[i], label=f'C{i}: {cluster_names[i]}',
-               s=50, alpha=0.7, edgecolors='black', linewidth=0.5)
-ax.set_xlabel('Chainage (km)', fontsize=11)
-ax.set_ylabel('NDVI (0-1)', fontsize=11)
-ax.set_title('ROW Vegetation Clusters by Location', fontsize=12, pad=15)
-ax.legend(loc='upper left', frameon=False, fontsize=9, ncol=5)
-ax.spines['top'].set_visible(False)
-ax.spines['right'].set_visible(False)
-ax.spines['left'].set_position(('outward', 5))
-ax.spines['bottom'].set_position(('outward', 5))
+    cluster_data = df_row[df_row["cluster_id"] == i]
+    ax.scatter(
+        cluster_data["chainage_km"],
+        cluster_data["ndvi_mean"],
+        c=colors_clusters[i],
+        label=f"C{i}: {cluster_names[i]}",
+        s=50,
+        alpha=0.7,
+        edgecolors="black",
+        linewidth=0.5,
+    )
+ax.set_xlabel("Chainage (km)", fontsize=11)
+ax.set_ylabel("NDVI (0-1)", fontsize=11)
+ax.set_title("ROW Vegetation Clusters by Location", fontsize=12, pad=15)
+ax.legend(loc="upper left", frameon=False, fontsize=9, ncol=5)
+ax.spines["top"].set_visible(False)
+ax.spines["right"].set_visible(False)
+ax.spines["left"].set_position(("outward", 5))
+ax.spines["bottom"].set_position(("outward", 5))
+ax.grid(False)
 plt.tight_layout()
-plt.savefig('row_clusters_spatial.png', dpi=300, bbox_inches='tight')
+plt.savefig("row_clusters_spatial.png", dpi=300, bbox_inches="tight")
 plt.show()
 ```
 
-### Section 8: Interactive Mosaic Map
+# Section 8: Interactive Mosaic Map
+
 ```python
 import mosaic as mos
 
 # Convert Pandas to Spark DataFrame
 df_spark = spark.createDataFrame(df_row)
 # Create geometries from coordinates
-df_spark = df_spark.selectExpr(
-    '*',
-    'ST_Point(longitude, latitude) AS geometry'
-)
+df_spark = df_spark.selectExpr("*", "ST_Point(longitude, latitude) AS geometry")
 # Save to Delta Gold table
-df_spark.write.mode('overwrite').saveAsTable('gold.row_clusters')
+df_spark.write.mode("overwrite").saveAsTable("gold.row_clusters")
 # Visualize with Mosaic
-df_map = spark.table('gold.row_clusters')
-mos.display(df_map, geometry_col='geometry', color='cluster_id', 
-            title='ROW Environmental Clusters', 
-            legend_title='Cluster ID')
+df_map = spark.table("gold.row_clusters")
+mos.display(
+    df_map,
+    geometry_col="geometry",
+    color="cluster_id",
+    title="ROW Environmental Clusters",
+    legend_title="Cluster ID",
+)
 ```
 
-### Section 9: Versioned Delta Table for Temporal Tracking
-``` 
+# Section 9: Versioned Delta Table for Temporal Tracking
+
+```sql
 CREATE OR REPLACE TABLE gold.row_cluster_history (
     tile_id INT,
     cluster_id INT,
@@ -343,8 +397,9 @@ CREATE OR REPLACE TABLE gold.row_cluster_history (
 PARTITIONED BY (clustering_date);
 ```
 
-### Section 10: Detecting High-Risk Transitions
-```python
+# Section 10: Detecting High-Risk Transitions
+
+```sql
 -- Find tiles that moved from stable vegetation to disturbed ground
 WITH transitions AS (
     SELECT
@@ -364,8 +419,9 @@ WHERE prev_cluster = 0 AND curr_cluster IN (1, 4)  -- Healthy → Disturbed/Ther
 ORDER BY ndvi_change ASC;
 ```
 
-### Section 11: Automated Work Order Generation
-``` 
+# Section 11: Automated Work Order Generation
+
+```python
 # Databricks Job: Run weekly
 high_risk_tiles = spark.sql("""
 SELECT tile_id, chainage_km, cluster_id, ndvi_mean
@@ -376,12 +432,13 @@ WHERE cluster_id IN (1, 4)  -- Disturbed or Thermal Anomaly
 
 if high_risk_tiles.count() > 0:
     # Generate work orders in CMMS
-    work_orders = high_risk_tiles.toPandas().to_dict('records')
+    work_orders = high_risk_tiles.toPandas().to_dict("records")
     for wo in work_orders:
-        dbutils.notebook.run('/WorkOrders/create_patrol_order', 60, wo)
+        dbutils.notebook.run("/WorkOrders/create_patrol_order", 60, wo)
 ```
 
-### Notebook
+# Notebook
+
 ```python
 # Databricks Notebook: ROW Vegetation Clustering
 # Prerequisites:
