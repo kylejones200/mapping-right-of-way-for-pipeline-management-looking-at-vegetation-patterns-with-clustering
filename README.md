@@ -1,46 +1,98 @@
-# Mapping Right of Way for Pipeline Management Looking at Vegetation Patterns with Clustering
+# Mapping Right-of-Way for Pipeline Management: Looking at Vegetation Patterns with Clustering
 
-Published: 2025-10-28
-Medium: [https://medium.com/@kyle-t-jones/mapping-right-of-way-for-pipeline-management-looking-at-vegetation-patterns-with-clustering-bf4e2614b24a](https://medium.com/@kyle-t-jones/mapping-right-of-way-for-pipeline-management-looking-at-vegetation-patterns-with-clustering-bf4e2614b24a)
+Published 2025-10-28 on
+[Medium](https://medium.com/@kyle-t-jones/mapping-right-of-way-for-pipeline-management-looking-at-vegetation-patterns-with-clustering-bf4e2614b24a).
+The published text, with its code listings, is in [`article.md`](article.md).
 
-## Business context
+A single NDVI threshold flags every green tile on a pipeline right-of-way (ROW) the same way.
+The article groups 1 km satellite tiles by five features at once (NDVI mean and spread, GLCM
+texture, thermal anomaly, bare soil fraction), standardizes them, builds a Ward hierarchy, cuts
+it into five environmental zones and maps the zones along the corridor. The production path in
+the article runs on Databricks (Sentinel-2 ingest, Spark SQL, Mosaic maps, Delta history); the
+clustering itself runs on a seeded synthetic table in pandas and scikit-learn, and that is what
+this package reproduces.
 
-A pipeline operator receives a vegetation management report for 150 km of right-of-way (ROW). The report lists 47 tiles where NDVI (vegetation index) exceeds 0.7. Management asks: "Which areas need trimming first?"
-
-The NDVI threshold doesn't answer this. A tile with NDVI=0.75 could be stable forest that's been there for decades, or it could be recent overgrowth encroaching on the pipeline. A tile with NDVI=0.65 might be below the threshold but showing rapid vegetation increase --- a leading indicator of future problems.
-
-Single-variable thresholds treat all high-NDVI tiles identically. They don't capture spatial context, temporal trends, or multivariate patterns (vegetation + thermal + soil disturbance).
-
-
-
-## Rust performance port
-
-Side-by-side **Python vs Rust** implementation of the numeric hot loop — NDVI tile feature generation. Reference PyO3 benchmark: **~250×** on a release build (local machine; run `benchmark_rust.py` to reproduce).
-
-| Path | Role |
-|------|------|
-| `src/compute_kernel.py` | Python/numpy reference kernel |
-| `rust/core/` | Pure Rust library |
-| `rust/py/` | PyO3 bindings |
-| `rust/bench/` | Standalone CLI benchmark |
-| `benchmark_rust.py` | Python vs Rust timing + correctness check |
+## Quick start
 
 ```bash
-# Rust-only CLI benchmark
-cd rust && cargo run --release -p mapping_right_of_way_for_pipeline_management_looking_at_vegetation_patterns_with_clustering_bench
-
-# Python vs Rust (PyO3)
-pip install maturin numpy
-maturin develop --release -m rust/py/Cargo.toml
-python benchmark_rust.py
+uv sync
+uv run row-clustering        # same as: uv run python -m row_clustering
+uv run pytest -q
 ```
 
-Python ML training, solvers, and orchestration stay in Python; Rust targets the numeric hot loops. Stochastic generators validate output shapes; deterministic kernels match at tight floating-point tolerance.
+`row-clustering` logs the results below, writes them to [`output.log`](output.log), and draws
+`figures/row_vegetation_dendrogram.png` and `figures/row_clusters_spatial.png`.
+Options: `--seed`, `--n-tiles`, `--n-clusters`, `--ndvi-threshold`, `--figures-dir`,
+`--no-figures`, `--output-log`.
 
+## Data
+
+SIMULATED. The article's demo table is synthetic: 150 tiles over 150 km, drawn with
+`np.random.seed(9)`, with 40 tiles overwritten as dense vegetation and 25 as bare or disturbed
+ground. `row_clustering.data.generate_demo_tiles` draws in the same order and returns the same
+table (checked in `tests/test_article_parity.py`). No Sentinel-2 imagery is used.
+
+## Results
+
+Output of `uv run row-clustering` (full log in [`output.log`](output.log)):
+
+| Cluster id | Tiles | NDVI mean | NDVI std | Texture | Thermal | Bare soil |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 37 | 0.585 | 0.161 | 0.394 | 0.008 | 0.146 |
+| 1 | 35 | 0.250 | 0.108 | 0.222 | 0.505 | 0.646 |
+| 2 | 28 | 0.381 | 0.068 | 0.312 | -0.185 | 0.386 |
+| 3 | 30 | 0.626 | 0.149 | 0.172 | 0.027 | 0.169 |
+| 4 | 20 | 0.658 | 0.056 | 0.262 | 0.153 | 0.191 |
+
+39 of the 150 tiles have NDVI above 0.7.
+
+Article and code side by side:
+
+| Quantity | Article | Code |
+| --- | --- | --- |
+| Tiles flagged by NDVI > 0.7 | 47 (in the opening example report) | 39 |
+| Cluster NDVI means, C0 to C4 | 0.72, 0.18, 0.45, 0.55, 0.32 | 0.585, 0.250, 0.381, 0.626, 0.658 |
+| Bare soil, C1 / C4 | 0.72 / 0.58 | 0.646 / 0.191 |
+| Thermal anomaly, C4 | 0.42 | 0.153 |
+| Cluster 4 location | 5 tiles at km 102 to 107 | 20 tiles between km 3 and 134 |
+
+Scikit-learn numbers clusters arbitrarily, so the legend names in the article's figure
+(`C0: Dense Veg` ... `C4: Thermal Anomaly`) are labels by position; in this run cluster 1 is the
+bare, warm group and cluster 0 is not the densest.
+
+Figures generated by the CLI, with the published images kept as archive copies:
+
+| Figure | Generated | Published (archive copy) |
+| --- | --- | --- |
+| Dendrogram | [`row_vegetation_dendrogram.png`](figures/row_vegetation_dendrogram.png) | [`row_vegetation_dendrogram-published.png`](figures/row_vegetation_dendrogram-published.png) |
+| Clusters by chainage | [`row_clusters_spatial.png`](figures/row_clusters_spatial.png) | [`row_clusters_spatial-published.png`](figures/row_clusters_spatial-published.png) |
+| Clustering animation | not generated | [`clustering_animation-published.gif`](figures/clustering_animation-published.gif) |
+
+The published figures do not come from the article's listings: their points and merge heights
+(top merge about 21 versus 19.6 here) differ, and the published chainage plot uses gray markers
+and an NDVI 0.7 line.
+
+## Article section to code
+
+| Article section | Code |
+| --- | --- |
+| Synthetic Demo Data | `row_clustering.data.generate_demo_tiles` (`DemoDataConfig`) |
+| Section 4: Feature Normalization | `row_clustering.clustering.scale_features` |
+| Section 5: Hierarchical Clustering | `compute_linkage`, `row_clustering.plotting.plot_dendrogram` |
+| Section 6: Assign Cluster Labels | `assign_clusters`, `summarize_clusters`, `cluster_tiles` |
+| Section 7: Spatial Visualization | `row_clustering.plotting.plot_clusters_by_chainage` |
+| Section 11: high-risk clusters 1 and 4 | `select_high_risk_tiles` |
+| Opening example: NDVI > 0.7 report | `count_tiles_above_ndvi` |
+| Sections 1-3, 8-10 (Spark, Mosaic, Delta, SQL) | Databricks only; listed in `article.md`, not run here |
+
+Settings live in `row_clustering.config`: `DemoDataConfig` (seed, tile count, value ranges of
+the planted patterns) and `ClusterConfig` (cluster count, linkage method, dendrogram levels and
+color threshold, NDVI threshold). The defaults are the article's values.
 
 ## Disclaimer
 
-Educational/demo code only. Not financial, safety, or engineering advice. Use at your own risk. Verify results independently before any production or operational use.
+Educational/demo code only. Not financial, safety, or engineering advice. Verify results
+independently before any operational use.
 
 ## License
 
