@@ -1,189 +1,168 @@
-"""Command line entry point: cluster the simulated corridor and write the article's figures."""
+"""Command line entry point."""
 
 from __future__ import annotations
 
 import argparse
 import logging
 import sys
+from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+from sklearn.preprocessing import StandardScaler
 
 from row_clustering.clustering import (
-    ClusterResult,
-    cluster_tiles,
-    count_tiles_above_ndvi,
-    select_high_risk_tiles,
+    assign_to_centroids,
+    build_tree,
+    cluster_features,
+    compare_labels,
+    explain_variance,
+    measure_silhouettes,
+    profile_clusters,
+    simulate_shuffled_silhouettes,
 )
 from row_clustering.config import (
-    CHAINAGE_COL,
+    CHAINAGE_FILE,
     DENDROGRAM_FILE,
+    FEATURES,
     FIGURES_DIR,
-    HIGH_RISK_CLUSTERS,
+    KELVIN_MEAN,
+    NDVI_MEAN,
     OUTPUT_LOG,
-    REPO_ROOT,
-    SPATIAL_FILE,
     ClusterConfig,
-    DemoDataConfig,
+    FeatureConfig,
+    resolve_data_dir,
 )
-from row_clustering.data import generate_demo_tiles
-from row_clustering.plotting import plot_clusters_by_chainage, plot_dendrogram
+from row_clustering.features import build_features, load_windows, measure_land_cover
+from row_clustering.plotting import plot_chainage, plot_dendrogram
 
-LOG_FORMAT = "%(message)s"  # bare report lines, no timestamps, so output.log is reproducible
-PROFILE_DECIMALS = 3  # the article prints cluster profiles with .round(3)
-CHAINAGE_DECIMALS = 1  # km
-
+LOG_FORMAT = "%(message)s"
 logger = logging.getLogger(__name__)
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Build the CLI argument parser; defaults come from the config dataclasses.
+    """Build the CLI parser.
 
     Returns:
         Configured parser.
     """
-    data_defaults = DemoDataConfig()
-    cluster_defaults = ClusterConfig()
-    parser = argparse.ArgumentParser(
-        prog="row-clustering",
-        description="Ward clustering of simulated pipeline right-of-way tiles.",
-    )
-    parser.add_argument("--seed", type=int, default=data_defaults.seed, help="data seed")
-    parser.add_argument("--n-tiles", type=int, default=data_defaults.n_tiles)
-    parser.add_argument("--n-clusters", type=int, default=cluster_defaults.n_clusters)
-    parser.add_argument(
-        "--ndvi-threshold",
-        type=float,
-        default=cluster_defaults.ndvi_threshold,
-        help="NDVI above which the single-variable report flags a tile",
-    )
+    config = ClusterConfig()
+    parser = argparse.ArgumentParser(prog="row-clustering")
+    parser.add_argument("--data-dir", type=Path, default=None, help="folder of cached windows")
+    parser.add_argument("--n-clusters", type=int, default=config.n_clusters)
+    parser.add_argument("--ndvi-threshold", type=float, default=config.ndvi_threshold)
     parser.add_argument("--figures-dir", type=Path, default=FIGURES_DIR)
-    parser.add_argument("--no-figures", action="store_true", help="skip writing figures")
-    parser.add_argument(
-        "--output-log",
-        type=Path,
-        default=OUTPUT_LOG,
-        help=f"file that receives a copy of every reported line (default: {OUTPUT_LOG.name})",
-    )
+    parser.add_argument("--output-log", type=Path, default=OUTPUT_LOG)
     return parser
 
 
 def configure_logging(output_log: Path) -> logging.FileHandler:
-    """Send report lines to stdout and to ``output_log`` (rewritten each run).
-
-    Library warnings use the ``warnings`` module and go to stderr, so they stay
-    out of the file.
+    """Send report lines to stdout and to ``output_log``.
 
     Args:
         output_log: File that receives a copy of every reported line.
 
     Returns:
-        The file handler, for the caller to remove and close when the run ends.
+        The file handler, for the caller to close.
     """
     output_log.parent.mkdir(parents=True, exist_ok=True)
-    file_handler = logging.FileHandler(output_log, mode="w", encoding="utf-8")
-    file_handler.setFormatter(logging.Formatter(LOG_FORMAT))
-    logging.basicConfig(
-        level=logging.INFO,
-        format=LOG_FORMAT,
-        handlers=[logging.StreamHandler(sys.stdout), file_handler],
-    )
+    handler = logging.FileHandler(output_log, mode="w", encoding="utf-8")
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, stream=sys.stdout)
     root = logging.getLogger()
-    if file_handler not in root.handlers:  # basicConfig is a no-op once root has handlers
-        root.addHandler(file_handler)
-        root.setLevel(logging.INFO)
-    return file_handler
+    root.setLevel(logging.INFO)
+    root.addHandler(handler)
+    return handler
 
 
-def display_path(path: Path) -> Path:
-    """Show a path relative to the repository root when it lies inside it.
-
-    Args:
-        path: Path to report.
-
-    Returns:
-        ``path`` relative to ``REPO_ROOT``, or unchanged when outside it.
-    """
-    resolved = path.resolve()
-    return resolved.relative_to(REPO_ROOT) if resolved.is_relative_to(REPO_ROOT) else path
-
-
-def log_frame(frame: pd.DataFrame | pd.Series) -> None:
-    """Log a table one line at a time, as the article's ``print`` would show it.
+def log_table(table: pd.DataFrame, decimals: int = 3) -> None:
+    """Log a table line by line.
 
     Args:
-        frame: Table to log.
+        table: Table.
+        decimals: Decimals shown.
     """
-    for line in frame.to_string().splitlines():
-        logger.info("%s", line)
+    for line in table.round(decimals).to_string().splitlines():
+        logger.info("  %s", line.rstrip())
 
 
-def report_clusters(result: ClusterResult, tiles: pd.DataFrame, config: ClusterConfig) -> None:
-    """Log the threshold count, cluster profiles, sizes and high-risk chainages.
+def report_overpass(
+    date: str, features: pd.DataFrame, labels: np.ndarray, config: ClusterConfig
+) -> None:
+    """Log feature ranges, the NDVI threshold count and the cluster profiles.
 
     Args:
-        result: Clustering output.
-        tiles: Unlabelled tile table.
-        config: Clustering settings.
+        date: Overpass day.
+        features: Tile features.
+        labels: Cluster ids.
+        config: Settings.
     """
-    flagged = count_tiles_above_ndvi(tiles, config.ndvi_threshold)
-    logger.info("tiles with NDVI > %s: %d of %d", config.ndvi_threshold, flagged, len(tiles))
-    logger.info("")
-    logger.info("Cluster Profiles:")
-    log_frame(result.profiles.round(PROFILE_DECIMALS))
-    logger.info("")
-    logger.info("Cluster Sizes:")
-    log_frame(result.counts)
-    high_risk = select_high_risk_tiles(result.tiles, HIGH_RISK_CLUSTERS)
-    first_km, last_km = high_risk[CHAINAGE_COL].min(), high_risk[CHAINAGE_COL].max()
-    logger.info("")
+    above = int((features[NDVI_MEAN] > config.ndvi_threshold).sum())
     logger.info(
-        "tiles in high-risk clusters %s: %d (km %.*f to %.*f)",
-        ", ".join(str(c) for c in HIGH_RISK_CLUSTERS),
-        len(high_risk),
-        CHAINAGE_DECIMALS,
-        first_km,
-        CHAINAGE_DECIMALS,
-        last_km,
+        "%s: median tile surface temperature %.1f K; NDVI > %.2f in %d of %d tiles",
+        date,
+        features[KELVIN_MEAN].median(),
+        config.ndvi_threshold,
+        above,
+        len(features),
     )
+    log_table(profile_clusters(features, labels))
 
 
-def run(args: argparse.Namespace) -> int:
-    """Generate tiles, cluster them, log the results and write figures.
+def report_checks(
+    features: pd.DataFrame, labels: np.ndarray, cover: pd.DataFrame, config: ClusterConfig
+) -> None:
+    """Log the silhouettes and how far clusters separate land cover.
 
     Args:
-        args: Output of :func:`build_parser`'s ``parse_args``.
-
-    Returns:
-        Process exit code.
+        features: Tile features.
+        labels: Cluster ids from all five features.
+        cover: Land-cover shares.
+        config: Settings.
     """
-    data_config = DemoDataConfig(seed=args.seed, n_tiles=args.n_tiles)
-    cluster_config = ClusterConfig(n_clusters=args.n_clusters, ndvi_threshold=args.ndvi_threshold)
-    logger.info("SIMULATED data: seeded synthetic tiles from the article, not Sentinel-2 imagery")
-    tiles = generate_demo_tiles(data_config)
+    x = StandardScaler().fit_transform(features[list(FEATURES)])
+    values = measure_silhouettes(x, config)
     logger.info(
-        "tiles=%d  seed=%d  corridor=%.0f km",
-        len(tiles),
-        data_config.seed,
-        data_config.corridor_length_km,
+        "Silhouette by number of clusters: %s",
+        ", ".join(f"{k}: {v:.3f}" for k, v in values.items()),
     )
-    result = cluster_tiles(tiles, cluster_config)
-    report_clusters(result, tiles, cluster_config)
-    if not args.no_figures:
-        logger.info("")
-        dendrogram_path = plot_dendrogram(
-            result.linkage_matrix, cluster_config, args.figures_dir / DENDROGRAM_FILE
+    null = simulate_shuffled_silhouettes(x, config)
+    observed = values.get(config.n_clusters)
+    if observed is not None:
+        logger.info(
+            "%d clusters: silhouette %.3f; with every feature shuffled, median %.3f "
+            "(5-95%% %.3f-%.3f): the observed value %s the shuffled range",
+            config.n_clusters,
+            observed,
+            null[1],
+            null[0],
+            null[2],
+            "is above" if observed > null[2] else "is not above",
         )
-        spatial_path = plot_clusters_by_chainage(
-            result.tiles, cluster_config, args.figures_dir / SPATIAL_FILE
-        )
-        logger.info("figure: %s", display_path(dendrogram_path))
-        logger.info("figure: %s", display_path(spatial_path))
-    return 0
+    ndvi_only = cluster_features(features, (NDVI_MEAN,), config)
+    table = pd.DataFrame(
+        {
+            "mean share": cover.mean(),
+            "five features": explain_variance(cover, labels),
+            "NDVI only": explain_variance(cover, ndvi_only),
+        }
+    )
+    logger.info(
+        "ESA WorldCover 2021 share per tile, and the part of its variance between clusters:"
+    )
+    log_table(table)
+    five, single = table.loc["tree", "five features"], table.loc["tree", "NDVI only"]
+    logger.info(
+        "Tree cover: five-feature clusters %s NDVI-only clusters (%.3f against %.3f)",
+        "separate it better than" if five > single else "do not separate it better than",
+        five,
+        single,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Parse arguments, configure logging and run.
+    """Run the analysis.
 
     Args:
         argv: Arguments (defaults to ``sys.argv[1:]``).
@@ -192,12 +171,52 @@ def main(argv: list[str] | None = None) -> int:
         Process exit code.
     """
     args = build_parser().parse_args(argv)
-    file_handler = configure_logging(args.output_log)
+    config = replace(
+        ClusterConfig(), n_clusters=args.n_clusters, ndvi_threshold=args.ndvi_threshold
+    )
+    feature_config = FeatureConfig()
+    handler = configure_logging(args.output_log)
     try:
-        return run(args)
+        windows = load_windows(resolve_data_dir(args.data_dir))
+        tables = [build_features(windows, i, feature_config) for i in range(len(windows.dates))]
+        logger.info(
+            "Transco main line in Virginia (EIA map): %d tiles of 1 km, %d clear on %s",
+            len(windows.tiles),
+            len(tables[0]),
+            " and ".join(windows.dates),
+        )
+        logger.info(
+            "Sentinel-2 L2A (NDVI, GLCM contrast) and Landsat Collection 2 surface temperature "
+            "of the same day"
+        )
+        labels = [cluster_features(table, FEATURES, config) for table in tables]
+        for date, table, ids in zip(windows.dates, tables, labels, strict=True):
+            report_overpass(date, table, ids, config)
+        report_checks(tables[0], labels[0], measure_land_cover(windows, feature_config), config)
+        moved = assign_to_centroids(tables[0], labels[0], tables[-1])
+        before = assign_to_centroids(tables[0], labels[0], tables[0])
+        logger.info(
+            "Tiles of %s assigned to the %s clusters (rows: before, columns: after):",
+            windows.dates[-1],
+            windows.dates[0],
+        )
+        log_table(pd.crosstab(pd.Series(before, name="before"), pd.Series(moved, name="after")))
+        logger.info(
+            "%d of %d tiles changed cluster; clustering each day on its own agrees with an "
+            "adjusted Rand index of %.3f",
+            int((before != moved).sum()),
+            len(moved),
+            compare_labels(labels[0], labels[-1]),
+        )
+        x = StandardScaler().fit_transform(tables[0][list(FEATURES)])
+        plot_dendrogram(
+            build_tree(x, config), config.n_clusters, args.figures_dir / DENDROGRAM_FILE
+        )
+        plot_chainage(tables[0], labels[0], windows.dates[0], args.figures_dir / CHAINAGE_FILE)
+        return 0
     finally:
-        logging.getLogger().removeHandler(file_handler)
-        file_handler.close()
+        logging.getLogger().removeHandler(handler)
+        handler.close()
 
 
 if __name__ == "__main__":

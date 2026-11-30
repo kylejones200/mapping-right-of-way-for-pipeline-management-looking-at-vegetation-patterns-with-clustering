@@ -1,0 +1,32 @@
+{
+  "land_cover": [
+    "ESA_WorldCover_10m_2021_v200_N36W081"
+  ],
+  "pipelines": {
+    "sha256": "bfd9757e299926748b9806ab92c080f7fdc7319a1df5c12f75ee35be3791ac56",
+    "url": "https://www.eia.gov/maps/map_data/NaturalGas_InterIntrastate_Pipelines_US_EIA.zip"
+  },
+  "scenes": {
+    "2023-09-15": {
+      "landsat": [
+        "LC08_L2SP_016034_20230915_02_T1",
+        "LC08_L2SP_016035_20230915_02_T1"
+      ],
+      "sentinel2": [
+        "S2A_MSIL2A_20230915T155901_R097_T17SPA_20241103T091138",
+        "S2A_MSIL2A_20230915T155901_R097_T17SPB_20241103T091138"
+      ]
+    },
+    "2024-09-09": {
+      "landsat": [
+        "LC09_L2SP_016034_20240909_02_T1",
+        "LC09_L2SP_016035_20240909_02_T1"
+      ],
+      "sentinel2": [
+        "S2A_MSIL2A_20240909T155901_R097_T17SPA_20240909T230449",
+        "S2A_MSIL2A_20240909T155901_R097_T17SPB_20240909T230449"
+      ]
+    }
+  },
+  "tiles": 135
+}

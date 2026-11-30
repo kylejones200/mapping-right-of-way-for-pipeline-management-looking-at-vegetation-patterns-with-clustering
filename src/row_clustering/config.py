@@ -1,109 +1,107 @@
-"""Named settings and fixed facts for the right-of-way vegetation clustering companion.
-
-Run settings an analyst might change live in frozen dataclasses and can be overridden
-from the CLI. Fixed facts (file layout, column names, cluster labels) are module
-constants. The defaults reproduce the article's synthetic demo.
-"""
+"""Settings and fixed facts for clustering 1 km tiles along a mapped gas pipeline."""
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
-# Repository layout: this file is src/row_clustering/config.py, so the root is two levels up.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIGURES_DIR = REPO_ROOT / "figures"
-OUTPUT_LOG = REPO_ROOT / "output.log"  # copy of every reported line, rewritten each run
+OUTPUT_LOG = REPO_ROOT / "output.log"
+MANIFEST_PATH = REPO_ROOT / "data" / "ingest_manifest.json"
+STYLE_PATH = Path(__file__).with_name("article.mplstyle")
 DENDROGRAM_FILE = "row_vegetation_dendrogram.png"
-SPATIAL_FILE = "row_clusters_spatial.png"
+CHAINAGE_FILE = "row_tiles_by_chainage.png"
 
-# Tile table columns, named as in the article.
-TILE_ID_COL = "tile_id"
-CHAINAGE_COL = "chainage_km"  # distance along the pipeline, km
-LONGITUDE_COL = "longitude"  # degrees east
-LATITUDE_COL = "latitude"  # degrees north
-NDVI_MEAN_COL = "ndvi_mean"  # mean NDVI of the tile, dimensionless (-1 to 1)
-NDVI_STD_COL = "ndvi_std"  # standard deviation of NDVI within the tile
-TEXTURE_COL = "texture_glcm"  # GLCM contrast of the NIR band
-THERMAL_COL = "thermal_anomaly_score"  # temperature deviation from baseline, unitless score
-BARE_SOIL_COL = "bare_soil_fraction"  # share of pixels with NDVI < 0.2, 0 to 1
-CLUSTER_COL = "cluster_id"
+DATA_DIR_VARIABLE = "MEDIUM_DATA_DIR"
+DEFAULT_DATA_DIR = REPO_ROOT / "data" / "cache"
+TILES_FILE = "row_tiles.parquet"
+WINDOWS_FILE = "row_windows.npz"
 
-# Clustering features in the article's order (Section 4).
-FEATURES = (NDVI_MEAN_COL, NDVI_STD_COL, TEXTURE_COL, THERMAL_COL, BARE_SOIL_COL)
+# EIA natural gas interstate and intrastate pipelines, January 2020 (public domain).
+EIA_URL = "https://www.eia.gov/maps/map_data/NaturalGas_InterIntrastate_Pipelines_US_EIA.zip"
+EIA_SHA256 = "bfd9757e299926748b9806ab92c080f7fdc7319a1df5c12f75ee35be3791ac56"
+EIA_STEM = "NaturalGas_Pipelines_US_202001"
+EIA_OPERATOR = "Transcontinental Gas PL"
 
-# Cluster labels and colors from the article's Section 7 figure, indexed by cluster id.
-CLUSTER_NAMES = ("Dense Veg", "Bare/Disturbed", "Mixed Cover", "Healthy", "Thermal Anomaly")
-CLUSTER_COLORS = ("#2ecc71", "#e74c3c", "#f39c12", "#3498db", "#e67e22")
+METRIC_CRS = "EPSG:32617"
+GEOGRAPHIC_CRS = "EPSG:4326"
+TILE_M = 1000  # tile edge, metres
+PIXEL_M = 10  # Sentinel-2 band 4 and 8 pixel, metres
+TILE_PIXELS = TILE_M // PIXEL_M  # 100 x 100 pixels per tile, as in the article
+THERMAL_PIXELS = 34  # most Landsat 30 m pixel centres that fit across a 1 km tile
 
-# Clusters the article treats as high risk (Section 11 work orders): bare/disturbed, thermal.
-HIGH_RISK_CLUSTERS = (1, 4)
+# Columns.
+TILE = "tile_id"
+CHAINAGE = "chainage_km"
+EAST = "west_m"
+NORTH = "south_m"
+NDVI_MEAN = "ndvi_mean"
+NDVI_STD = "ndvi_std"
+TEXTURE = "glcm_contrast_nir"
+THERMAL = "surface_temperature_anomaly_k"
+BARE = "bare_soil_fraction"
+FEATURES = (NDVI_MEAN, NDVI_STD, TEXTURE, THERMAL, BARE)
+CLUSTER = "cluster_id"
+KELVIN_MEAN = "surface_temperature_k"
+
+# ESA WorldCover 2021 (v200) classes reported.
+LAND_COVER = {10: "tree", 30: "grass", 40: "crop", 50: "built", 60: "bare", 80: "water"}
 
 
 @dataclass(frozen=True)
-class DemoDataConfig:
-    """Seeded synthetic tile table from the article's "Synthetic Demo Data" listing.
+class CorridorConfig:
+    """The mapped line and the two satellite overpasses."""
 
-    Ranges are (low, high) bounds of uniform draws unless noted.
+    start_lon_lat: tuple[float, float] = (-79.638081, 36.541526)
+    """South-west end of the line in the EIA map."""
+    end_lon_lat: tuple[float, float] = (-78.729955, 37.509807)
+    """North-east end of the line in the EIA map."""
+    dates: tuple[str, ...] = ("2023-09-15", "2024-09-09")
+    """Days on which Sentinel-2 and Landsat both imaged the line under clear sky."""
 
-    Attributes:
-        seed: Seed for NumPy's legacy global generator (the article calls ``np.random.seed``).
-        n_tiles: Number of tiles along the corridor.
-        corridor_length_km: Chainage of the last tile, km; the first tile is at 0 km.
-        longitude_range_deg: Longitude bounds, degrees east.
-        latitude_range_deg: Latitude bounds, degrees north.
-        ndvi_mean_range: Background NDVI mean bounds.
-        ndvi_std_range: Background NDVI standard deviation bounds.
-        texture_range: Background GLCM texture bounds.
-        thermal_std: Standard deviation of the background thermal score (mean 0, normal).
-        bare_soil_range: Background bare soil fraction bounds.
-        forest_tiles: Tiles overwritten with the dense-vegetation pattern.
-        forest_ndvi_mean_range: NDVI mean bounds of forest tiles.
-        forest_ndvi_std_range: NDVI standard deviation bounds of forest tiles.
-        forest_bare_soil_range: Bare soil fraction bounds of forest tiles.
-        bare_tiles: Tiles (not forest) overwritten with the bare-soil pattern.
-        bare_ndvi_mean_range: NDVI mean bounds of bare tiles.
-        bare_soil_fraction_range: Bare soil fraction bounds of bare tiles.
-        bare_thermal_range: Thermal score bounds of bare tiles.
-    """
 
-    seed: int = 9
-    n_tiles: int = 150
-    corridor_length_km: float = 150.0
-    longitude_range_deg: tuple[float, float] = (-110.5, -109.5)
-    latitude_range_deg: tuple[float, float] = (35.0, 36.0)
-    ndvi_mean_range: tuple[float, float] = (0.1, 0.8)
-    ndvi_std_range: tuple[float, float] = (0.01, 0.2)
-    texture_range: tuple[float, float] = (0.05, 0.5)
-    thermal_std: float = 0.3
-    bare_soil_range: tuple[float, float] = (0.0, 0.7)
-    forest_tiles: int = 40
-    forest_ndvi_mean_range: tuple[float, float] = (0.65, 0.80)
-    forest_ndvi_std_range: tuple[float, float] = (0.10, 0.20)
-    forest_bare_soil_range: tuple[float, float] = (0.0, 0.10)
-    bare_tiles: int = 25
-    bare_ndvi_mean_range: tuple[float, float] = (0.1, 0.25)
-    bare_soil_fraction_range: tuple[float, float] = (0.60, 0.85)
-    bare_thermal_range: tuple[float, float] = (0.3, 0.8)
+@dataclass(frozen=True)
+class FeatureConfig:
+    """Feature definitions."""
+
+    bare_ndvi: float = 0.2
+    """Pixels below this NDVI count as bare (article)."""
+    glcm_levels: int = 64
+    """Grey levels of the co-occurrence matrix."""
+    glcm_max_reflectance: float = 0.6
+    """Near-infrared reflectance mapped to the top grey level; the scale is the same for
+    every tile, so contrast compares between tiles."""
+    min_clear: float = 0.95
+    """Clear share a tile needs in Sentinel-2 and in Landsat on every date."""
 
 
 @dataclass(frozen=True)
 class ClusterConfig:
-    """Hierarchical clustering and dendrogram settings (article Sections 5 and 6).
-
-    Attributes:
-        n_clusters: Number of environmental zones assigned to tiles.
-        linkage_method: SciPy / scikit-learn linkage criterion.
-        dendrogram_levels: Levels shown by the truncated dendrogram (``p`` with
-            ``truncate_mode="level"``).
-        color_threshold: Linkage distance below which dendrogram branches are colored
-            by cluster, in standardized feature units.
-        ndvi_threshold: NDVI above which a tile counts as overgrowth in the article's
-            single-variable report, dimensionless.
-    """
+    """Clustering settings."""
 
     n_clusters: int = 5
+    """Flat clusters (article)."""
+    candidates: tuple[int, ...] = (2, 3, 4, 5, 6, 7, 8)
+    """Cluster counts whose silhouette is reported."""
     linkage_method: str = "ward"
-    dendrogram_levels: int = 6
-    color_threshold: float = 4.0
+    """Linkage (article)."""
     ndvi_threshold: float = 0.7
+    """Single-variable threshold of the article."""
+    resamples: int = 200
+    """Feature shuffles behind the silhouette reference range."""
+    seed: int = 9
+    """Random state of the shuffles."""
+
+
+def resolve_data_dir(flag: Path | None = None) -> Path:
+    """Return the folder that holds the cached windows.
+
+    Args:
+        flag: Folder given on the command line, if any.
+
+    Returns:
+        ``flag``, ``MEDIUM_DATA_DIR`` or ``data/cache``.
+    """
+    return flag or Path(os.environ.get(DATA_DIR_VARIABLE, DEFAULT_DATA_DIR))
