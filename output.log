@@ -1,25 +1,38 @@
-SIMULATED data: seeded synthetic tiles from the article, not Sentinel-2 imagery
-tiles=150  seed=9  corridor=150 km
-tiles with NDVI > 0.7: 39 of 150
-
-Cluster Profiles:
-            ndvi_mean  ndvi_std  texture_glcm  thermal_anomaly_score  bare_soil_fraction
-cluster_id                                                                              
-0               0.585     0.161         0.394                  0.008               0.146
-1               0.250     0.108         0.222                  0.505               0.646
-2               0.381     0.068         0.312                 -0.185               0.386
-3               0.626     0.149         0.172                  0.027               0.169
-4               0.658     0.056         0.262                  0.153               0.191
-
-Cluster Sizes:
-cluster_id
-0    37
-1    35
-2    28
-3    30
-4    20
-
-tiles in high-risk clusters 1, 4: 55 (km 2.0 to 146.0)
-
-figure: figures/row_vegetation_dendrogram.png
-figure: figures/row_clusters_spatial.png
+Transco main line in Virginia (EIA map): 135 tiles of 1 km, 135 clear on 2023-09-15 and 2024-09-09
+Sentinel-2 L2A (NDVI, GLCM contrast) and Landsat Collection 2 surface temperature of the same day
+2023-09-15: median tile surface temperature 297.2 K; NDVI > 0.70 in 128 of 135 tiles
+              tiles  ndvi_mean  ndvi_std  glcm_contrast_nir  surface_temperature_anomaly_k  bare_soil_fraction
+  cluster_id
+  0              58      0.839     0.081             15.066                         -0.977               0.001
+  1              32      0.796     0.136             13.247                         -0.102               0.003
+  2              14      0.777     0.140             24.622                          0.911               0.008
+  3              26      0.730     0.170             14.199                          1.731               0.005
+  4               5      0.714     0.233             20.894                          1.131               0.072
+2024-09-09: median tile surface temperature 298.1 K; NDVI > 0.70 in 125 of 135 tiles
+              tiles  ndvi_mean  ndvi_std  glcm_contrast_nir  surface_temperature_anomaly_k  bare_soil_fraction
+  cluster_id
+  0              39      0.828     0.077             12.271                         -1.784               0.001
+  1              18      0.805     0.088             19.214                         -0.540               0.001
+  2              43      0.782     0.113             11.881                          0.415               0.002
+  3              31      0.724     0.156             14.979                          2.213               0.005
+  4               4      0.650     0.260             20.016                          2.732               0.108
+Silhouette by number of clusters: 2: 0.354, 3: 0.341, 4: 0.314, 5: 0.229, 6: 0.239, 7: 0.244, 8: 0.237
+5 clusters: silhouette 0.229; with every feature shuffled, median 0.167 (5-95% 0.141-0.197): the observed value is above the shuffled range
+ESA WorldCover 2021 share per tile, and the part of its variance between clusters:
+         mean share  five features  NDVI only
+  tree        0.613          0.262      0.383
+  grass       0.310          0.146      0.226
+  crop        0.068          0.140      0.189
+  built       0.007          0.363      0.174
+  bare        0.001          0.367      0.037
+  water       0.002          0.187      0.038
+Tree cover: five-feature clusters do not separate it better than NDVI-only clusters (0.262 against 0.383)
+Tiles of 2024-09-09 assigned to the 2023-09-15 clusters (rows: before, columns: after):
+  after    0   1  2   3  4
+  before
+  0       37  10  0   5  0
+  1        9  16  0   8  0
+  2        4   2  8   7  0
+  3        2   9  0  14  0
+  4        0   0  0   0  4
+56 of 135 tiles changed cluster; clustering each day on its own agrees with an adjusted Rand index of 0.164

@@ -1,108 +1,81 @@
-"""Dendrogram and chainage scatter figures (article Sections 5 and 7), shared article style."""
+"""Figures: the tile dendrogram, and tile NDVI along the line by cluster."""
 
 from __future__ import annotations
 
 from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy.cluster.hierarchy import dendrogram
 
-from row_clustering.config import (
-    CHAINAGE_COL,
-    CLUSTER_COL,
-    CLUSTER_COLORS,
-    CLUSTER_NAMES,
-    NDVI_MEAN_COL,
-    ClusterConfig,
-)
+from row_clustering.config import CHAINAGE, NDVI_MEAN, STYLE_PATH
 
-STYLE_PATH = Path(__file__).with_name("article.mplstyle")
-DENDROGRAM_SIZE_INCHES = (12.0, 5.0)  # article Section 5
-SPATIAL_SIZE_INCHES = (12.0, 4.0)  # article Section 7
-ABOVE_THRESHOLD_COLOR = "gray"
-MARKER_SIZE_POINTS = 50
-MARKER_ALPHA = 0.7
-MARKER_EDGE_WIDTH_POINTS = 0.5
-TITLE_PAD_POINTS = 15
-# Legend sits below the x label (axes fraction) so it never covers tiles near NDVI 0.8.
-LEGEND_ANCHOR = (0.5, -0.22)
+DENDROGRAM_SIZE = (12.0, 5.0)  # inches
+CHAINAGE_SIZE = (12.0, 4.5)  # inches
+MARKERS = ("o", "s", "^", "D", "x", "v", "P", "*")
+GREYS = ("0.0", "0.6", "0.3", "0.75", "0.0", "0.45", "0.2", "0.8")
 
 
-def save_figure(fig: plt.Figure, path: Path) -> Path:
-    """Write a figure, creating parent folders, then close it.
+def plot_dendrogram(tree: np.ndarray, n_clusters: int, path: Path) -> Path:
+    """Draw the tree with the cut that gives the flat clusters.
 
     Args:
-        fig: Figure to save.
-        path: Output image path.
+        tree: Linkage matrix.
+        n_clusters: Clusters.
+        path: Output PNG.
 
     Returns:
-        The path written.
+        ``path``.
     """
+    heights = np.sort(tree[:, 2])
+    cut = (heights[-n_clusters] + heights[-n_clusters + 1]) / 2
     path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(path)
-    plt.close(fig)
+    with plt.style.context(STYLE_PATH):
+        fig, ax = plt.subplots(figsize=DENDROGRAM_SIZE)
+        dendrogram(tree, ax=ax, no_labels=True, link_color_func=lambda _: "black")
+        ax.axhline(cut, color="0.5", linestyle="--", label=f"cut into {n_clusters} clusters")
+        ax.set_xlabel("Tiles")
+        ax.set_ylabel("Ward linkage distance")
+        ax.set_title("1 km pipeline tiles clustered by five satellite features")
+        ax.legend()
+        fig.savefig(path, metadata={"Software": None})
+        plt.close(fig)
     return path
 
 
-def plot_dendrogram(linkage_matrix: np.ndarray, config: ClusterConfig, path: Path) -> Path:
-    """Draw the truncated Ward dendrogram colored at the article's cut height.
+def plot_chainage(features: pd.DataFrame, labels: np.ndarray, date: str, path: Path) -> Path:
+    """Scatter tile NDVI along the line, one marker per cluster.
 
     Args:
-        linkage_matrix: SciPy linkage matrix.
-        config: Clustering settings (levels shown and color threshold).
-        path: Output image path.
+        features: Tile features.
+        labels: Cluster ids.
+        date: Overpass day.
+        path: Output PNG.
 
     Returns:
-        The path written.
+        ``path``.
     """
-    plt.style.use(STYLE_PATH)
-    fig, ax = plt.subplots(figsize=DENDROGRAM_SIZE_INCHES)
-    dendrogram(
-        linkage_matrix,
-        ax=ax,
-        truncate_mode="level",
-        p=config.dendrogram_levels,
-        color_threshold=config.color_threshold,
-        above_threshold_color=ABOVE_THRESHOLD_COLOR,
-        no_labels=True,
-    )
-    ax.set_xlabel("Tile Index (sorted by similarity)")
-    ax.set_ylabel("Linkage Distance")
-    ax.set_title("Right-of-Way Environmental Clusters Dendrogram", pad=TITLE_PAD_POINTS)
-    fig.tight_layout()
-    return save_figure(fig, path)
-
-
-def plot_clusters_by_chainage(tiles: pd.DataFrame, config: ClusterConfig, path: Path) -> Path:
-    """Scatter tile NDVI along the corridor, one color per cluster.
-
-    Args:
-        tiles: Tile table with ``cluster_id``.
-        config: Clustering settings (cluster count).
-        path: Output image path.
-
-    Returns:
-        The path written.
-    """
-    plt.style.use(STYLE_PATH)
-    fig, ax = plt.subplots(figsize=SPATIAL_SIZE_INCHES)
-    for cluster in range(config.n_clusters):
-        members = tiles[tiles[CLUSTER_COL] == cluster]
-        ax.scatter(
-            members[CHAINAGE_COL],
-            members[NDVI_MEAN_COL],
-            c=CLUSTER_COLORS[cluster],
-            label=f"C{cluster}: {CLUSTER_NAMES[cluster]}",
-            s=MARKER_SIZE_POINTS,
-            alpha=MARKER_ALPHA,
-            edgecolors="black",
-            linewidth=MARKER_EDGE_WIDTH_POINTS,
-        )
-    ax.set_xlabel("Chainage (km)")
-    ax.set_ylabel("NDVI (0-1)")
-    ax.set_title("ROW Vegetation Clusters by Location", pad=TITLE_PAD_POINTS)
-    ax.legend(loc="upper center", bbox_to_anchor=LEGEND_ANCHOR, ncol=config.n_clusters)
-    fig.tight_layout()
-    return save_figure(fig, path)
+    with plt.style.context(STYLE_PATH):
+        fig, ax = plt.subplots(figsize=CHAINAGE_SIZE)
+        for cluster in np.unique(labels):
+            part = features[labels == cluster]
+            ax.scatter(
+                part[CHAINAGE],
+                part[NDVI_MEAN],
+                marker=MARKERS[cluster % len(MARKERS)],
+                color=GREYS[cluster % len(GREYS)],
+                label=f"cluster {cluster}",
+                s=30,
+            )
+        ax.set_xlabel("Distance along the line (km)")
+        ax.set_ylabel("Mean NDVI")
+        ax.set_title(f"Tile NDVI by cluster, {date}")
+        ax.legend(loc="lower right", ncol=2)
+        fig.savefig(path, metadata={"Software": None})
+        plt.close(fig)
+    return path

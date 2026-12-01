@@ -1,3 +1,7 @@
+# Downloaded cache
+data/cache/
+data/bronze/
+
 # Python
 __pycache__/
 *.pyc
